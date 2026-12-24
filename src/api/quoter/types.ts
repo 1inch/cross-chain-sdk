@@ -123,6 +123,10 @@ export type QuoterResponse = {
         resolverFee?: ResolverFeeParamsRaw
         integratorFee?: IntegratorFeeParamsRaw
     }
+    /**
+     * Server-resolved source tracking code used for order building.
+     */
+    source?: string
 }
 
 export type TimeLocksRaw = {

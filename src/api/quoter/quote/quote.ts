@@ -64,7 +64,8 @@ export class Quote<
         public readonly slippage: number,
         public readonly nativeOrderFactory?: ProxyFactory,
         public readonly resolverFee?: ResolverFeeParams,
-        public readonly integratorFee?: IntegratorFeeResponse
+        public readonly integratorFee?: IntegratorFeeResponse,
+        public readonly source?: string
     ) {}
 
     get srcChainId(): SrcChain {
@@ -138,7 +139,8 @@ export class Quote<
                           response.feeInfo?.integratorFee.share
                       )
                   }
-                : undefined
+                : undefined,
+            response.source
         )
     }
 
@@ -175,7 +177,10 @@ export class Quote<
             response.prices,
             response.volume,
             response.autoK,
-            undefined // nativeOrderFactory
+            undefined, // nativeOrderFactory
+            undefined, // resolverFee
+            undefined, // integratorFee
+            response.source
         )
     }
 
@@ -243,7 +248,7 @@ export class Quote<
             allowPartialFills,
             allowMultipleFills,
             orderExpirationDelay: params?.orderExpirationDelay,
-            source: this.params.source,
+            source: this.source || this.params.source,
             enablePermit2: params.isPermit2
         }
 
@@ -310,7 +315,7 @@ export class Quote<
             {
                 allowMultipleFills,
                 orderExpirationDelay: params?.orderExpirationDelay,
-                source: this.params.source,
+                source: this.source || this.params.source,
                 resolverCancellationConfig: params?.resolverCancellationConfig,
                 salt: params?.salt
             }

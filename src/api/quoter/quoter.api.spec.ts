@@ -271,6 +271,63 @@ describe('Quoter API', () => {
         expect(custom.isSolanaQuote()).toBe(true)
     })
 
+    it('preserves response.source on EVM and Solana quotes for getQuote and getQuoteWithCustomPreset', async () => {
+        const evmResponseWithSource: QuoterResponse = {
+            ...ResponseMock,
+            source: '0x12345678'
+        }
+        const solanaResponseWithSource: QuoterResponse = {
+            ...ResponseMock,
+            srcEscrowFactory: '11111111111111111111111111111111',
+            source: '0x87654321'
+        }
+        const solanaParams = QuoterRequest.forSolana({
+            srcChain: NetworkEnum.SOLANA,
+            dstChain: NetworkEnum.ETHEREUM,
+            srcTokenAddress: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+            dstTokenAddress: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+            amount: '1000000',
+            walletAddress: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM'
+        })
+        const body = QuoterCustomPresetRequest.new({
+            customPreset: {
+                auctionDuration: 180,
+                auctionStartAmount: '100000',
+                auctionEndAmount: '50000'
+            }
+        })
+
+        httpProvider.get = jest
+            .fn()
+            .mockResolvedValueOnce(evmResponseWithSource)
+            .mockResolvedValueOnce(solanaResponseWithSource)
+        httpProvider.post = jest
+            .fn()
+            .mockResolvedValueOnce(evmResponseWithSource)
+            .mockResolvedValueOnce(solanaResponseWithSource)
+
+        const quoter = new QuoterApi(
+            {url: 'https://test.com/quoter'},
+            httpProvider
+        )
+
+        const evmQuote = await quoter.getQuote(params)
+        const solanaQuote = await quoter.getQuote(solanaParams)
+        const evmCustomQuote = await quoter.getQuoteWithCustomPreset(
+            params,
+            body
+        )
+        const solanaCustomQuote = await quoter.getQuoteWithCustomPreset(
+            solanaParams,
+            body
+        )
+
+        expect(evmQuote.source).toBe('0x12345678')
+        expect(solanaQuote.source).toBe('0x87654321')
+        expect(evmCustomQuote.source).toBe('0x12345678')
+        expect(solanaCustomQuote.source).toBe('0x87654321')
+    })
+
     it('rejects an invalid custom preset body', async () => {
         const quoter = new QuoterApi(
             {url: 'https://test.com/quoter'},
