@@ -1,7 +1,12 @@
 import {Quote} from './quote.js'
 import {EvmChain, NetworkEnum, SolanaChain} from '../../../chains.js'
 import {QuoterRequest} from '../quoter.request.js'
-import {PresetData, PresetEnum, QuoterResponse} from '../types.js'
+import {
+    PresetData,
+    PresetEnum,
+    QuoterRequestParams,
+    QuoterResponse
+} from '../types.js'
 import {EvmAddress, HashLock, SolanaAddress} from '../../../domains/index.js'
 import {getRandomBytes32} from '../../../test-utils/get-random-bytes-32.js'
 import {EvmCrossChainOrder} from '../../../cross-chain-order/evm/index.js'
@@ -68,7 +73,9 @@ function evmResponse(overrides: Partial<QuoterResponse> = {}): QuoterResponse {
     }
 }
 
-function evmRequest(): QuoterRequest<EvmChain> {
+function evmRequest(
+    overrides: Partial<QuoterRequestParams<EvmChain>> = {}
+): QuoterRequest<EvmChain> {
     return QuoterRequest.forEVM({
         srcChain: NetworkEnum.ETHEREUM,
         dstChain: NetworkEnum.POLYGON,
@@ -76,11 +83,14 @@ function evmRequest(): QuoterRequest<EvmChain> {
         dstTokenAddress: '0x2791bca1f2de4661ed88a30c99a7a9449aa84174',
         amount: '100000000000000000',
         walletAddress: '0x00000000219ab540356cbb839cbe05303d7705fa',
-        source: 'sdk-test'
+        source: 'sdk-test',
+        ...overrides
     })
 }
 
-function solanaRequest(): QuoterRequest<SolanaChain> {
+function solanaRequest(
+    overrides: Partial<QuoterRequestParams<SolanaChain>> = {}
+): QuoterRequest<SolanaChain> {
     return QuoterRequest.forSolana({
         srcChain: NetworkEnum.SOLANA,
         dstChain: NetworkEnum.ETHEREUM,
@@ -88,7 +98,8 @@ function solanaRequest(): QuoterRequest<SolanaChain> {
         dstTokenAddress: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
         amount: '1000000',
         walletAddress: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
-        source: 'sdk-test'
+        source: 'sdk-test',
+        ...overrides
     })
 }
 
@@ -421,5 +432,158 @@ describe('Quote', () => {
                 )
             })
         ).toThrow(/cannot create non solana order/)
+    })
+
+    describe('source resolution', () => {
+        const receiver = EvmAddress.fromString(
+            '0x5555555555555555555555555555555555555555'
+        )
+        const solanaResponseOverrides: Partial<QuoterResponse> = {
+            srcEscrowFactory: '11111111111111111111111111111111',
+            srcTokenAmount: '1000000'
+        }
+
+        it('fromEVMQuote stores response.source when present and leaves it undefined when absent', () => {
+            const withSource = Quote.fromEVMQuote(
+                evmRequest(),
+                evmResponse({source: '0x12345678'})
+            )
+            const withoutSource = Quote.fromEVMQuote(
+                evmRequest(),
+                evmResponse()
+            )
+
+            expect(withSource.source).toBe('0x12345678')
+            expect(withoutSource.source).toBeUndefined()
+        })
+
+        it('fromSolanaQuote stores response.source when present and leaves it undefined when absent', () => {
+            const withSource = Quote.fromSolanaQuote(
+                solanaRequest(),
+                evmResponse({
+                    ...solanaResponseOverrides,
+                    source: '0x12345678'
+                })
+            )
+            const withoutSource = Quote.fromSolanaQuote(
+                solanaRequest(),
+                evmResponse(solanaResponseOverrides)
+            )
+
+            expect(withSource.source).toBe('0x12345678')
+            expect(withoutSource.source).toBeUndefined()
+        })
+
+        it('createEvmOrder injects response.source into top 32 bits of salt when params.source is absent', () => {
+            const quote = Quote.fromEVMQuote(
+                evmRequest({source: undefined}),
+                evmResponse({source: '0x12345678'})
+            )
+
+            const order = quote.createEvmOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32())
+            })
+
+            expect((order.salt >> 224n) & 0xffffffffn).toBe(0x12345678n)
+        })
+
+        it('createEvmOrder prefers response.source over params.source', () => {
+            const quote = Quote.fromEVMQuote(
+                evmRequest({source: '0xaaaaaaaa'}),
+                evmResponse({source: '0x12345678'})
+            )
+
+            const order = quote.createEvmOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32())
+            })
+
+            expect((order.salt >> 224n) & 0xffffffffn).toBe(0x12345678n)
+        })
+
+        it('createEvmOrder falls back to params.source when response.source is absent or empty', () => {
+            const absentQuote = Quote.fromEVMQuote(
+                evmRequest({source: '0xabcdef01'}),
+                evmResponse()
+            )
+            const emptyQuote = Quote.fromEVMQuote(
+                evmRequest({source: '0xabcdef01'}),
+                evmResponse({source: ''})
+            )
+
+            const absentOrder = absentQuote.createEvmOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32())
+            })
+            const emptyOrder = emptyQuote.createEvmOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32())
+            })
+
+            expect((absentOrder.salt >> 224n) & 0xffffffffn).toBe(0xabcdef01n)
+            expect((emptyOrder.salt >> 224n) & 0xffffffffn).toBe(0xabcdef01n)
+        })
+
+        it('createSolanaOrder injects response.source into top 32 bits of salt when params.source is absent', () => {
+            const quote = Quote.fromSolanaQuote(
+                solanaRequest({source: undefined}),
+                evmResponse({
+                    ...solanaResponseOverrides,
+                    source: '0x12345678'
+                })
+            )
+
+            const order = quote.createSolanaOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32()),
+                receiver,
+                salt: 42n
+            })
+
+            expect(order.source).toBe('0x12345678')
+            expect((order.salt >> 32n) & 0xffffffffn).toBe(0x12345678n)
+        })
+
+        it('createSolanaOrder prefers response.source over params.source', () => {
+            const quote = Quote.fromSolanaQuote(
+                solanaRequest({source: '0xaaaaaaaa'}),
+                evmResponse({
+                    ...solanaResponseOverrides,
+                    source: '0x12345678'
+                })
+            )
+
+            const order = quote.createSolanaOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32()),
+                receiver,
+                salt: 42n
+            })
+
+            expect(order.source).toBe('0x12345678')
+            expect((order.salt >> 32n) & 0xffffffffn).toBe(0x12345678n)
+        })
+
+        it('createSolanaOrder falls back to params.source when response.source is absent or empty', () => {
+            const absentQuote = Quote.fromSolanaQuote(
+                solanaRequest({source: '0xabcdef01'}),
+                evmResponse(solanaResponseOverrides)
+            )
+            const emptyQuote = Quote.fromSolanaQuote(
+                solanaRequest({source: '0xabcdef01'}),
+                evmResponse({...solanaResponseOverrides, source: ''})
+            )
+
+            const absentOrder = absentQuote.createSolanaOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32()),
+                receiver,
+                salt: 42n
+            })
+            const emptyOrder = emptyQuote.createSolanaOrder({
+                hashLock: HashLock.forSingleFill(getRandomBytes32()),
+                receiver,
+                salt: 42n
+            })
+
+            expect(absentOrder.source).toBe('0xabcdef01')
+            expect((absentOrder.salt >> 32n) & 0xffffffffn).toBe(0xabcdef01n)
+            expect(emptyOrder.source).toBe('0xabcdef01')
+            expect((emptyOrder.salt >> 32n) & 0xffffffffn).toBe(0xabcdef01n)
+        })
     })
 })
