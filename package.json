@@ -27,7 +27,7 @@
     },
     "scripts": {
         "build": "npm run build:esm && npm run build:cjs && npm run build:types",
-        "build:esm": "tsc --project tsconfig.esm.json",
+        "build:esm": "tsc --project tsconfig.esm.json && node -e 'const pkg = require(\"./package.json\"); require(\"fs\").writeFileSync(\"dist/esm/package.json\", JSON.stringify({name: pkg.name, version: pkg.version, type: \"module\"}))'",
         "build:cjs": "tsc --project tsconfig.cjs.json",
         "build:types": "tsc --project tsconfig.types.json",
         "build:contracts": "pnpm build:contracts:evm && pnpm build:contracts:svm",
